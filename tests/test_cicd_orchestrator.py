@@ -23,6 +23,8 @@ class RunnerTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.checkout), "config", "user.email", "ci-test@local.invalid"], check=True)
         subprocess.run(["git", "-C", str(self.checkout), "config", "user.name", "CI Test"], check=True)
         (self.checkout / "test_ok.py").write_text("import unittest\nclass Yes(unittest.TestCase):\n def test_success(self): self.assertTrue(True)\n")
+        subprocess.run(["git", "-C", str(self.checkout), "remote", "add", "origin",
+                        "https://github.com/example/sample.git"], check=True)
         self.commit()
         self.manifest = self.root / "manifest.json"
         self.write_manifest(["python", "-m", "unittest", "-v", "test_ok"])
@@ -33,7 +35,8 @@ class RunnerTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.checkout), "commit", "-m", "test fixture"], check=True, capture_output=True)
 
     def write_manifest(self, command, branch="main"):
-        self.manifest.write_text(json.dumps({"repositories": [{"directory": "sample", "branch": branch,
+        self.manifest.write_text(json.dumps({"schema_version": 2, "repositories": [{"directory": "sample", "branch": branch,
+            "github_repository": "example/sample",
             "checks": {"smoke": [{"name": "unit", "command": command, "timeout": 30}],
                        "full": [{"name": "unit", "command": command, "timeout": 30}]}}]}))
 
@@ -63,7 +66,10 @@ class RunnerTests(unittest.TestCase):
         report, _ = run(self.manifest, self.workspace, self.output)
         self.assertEqual(report["repositories"][0]["status"], "blocked")
         report, _ = run(self.manifest, self.workspace, self.output, allow_dirty=True)
-        self.assertEqual(report["repositories"][0]["status"], "passed")
+        record = report["repositories"][0]
+        self.assertTrue(all(c["status"] == "passed" for c in record["checks"]))
+        self.assertFalse(record["source_verified"])
+        self.assertEqual(record["status"], "blocked")
         self.assertEqual(report["status"], "failed_or_blocked")
 
     def test_tampering_detected(self):

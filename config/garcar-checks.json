@@ -1,9 +1,10 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "repositories": [
     {
       "directory": "garcar-enterprise-production",
       "branch": "fix/remove-synthetic-production-claims-20261106",
+      "github_repository": "Garrettc123/garcar-enterprise-production",
       "checks": {
         "smoke": [
           {
@@ -70,6 +71,7 @@
     {
       "directory": "enterprise-unified-platform",
       "branch": "fix/no-synthetic-dashboard-20261106",
+      "github_repository": "Garrettc123/enterprise-unified-platform",
       "checks": {
         "smoke": [
           {
@@ -147,6 +149,7 @@
     {
       "directory": "zero-human-enterprise-grid",
       "branch": "fix/no-fake-orchestration-20261106",
+      "github_repository": "Garrettc123/zero-human-enterprise-grid",
       "checks": {
         "smoke": [
           {
