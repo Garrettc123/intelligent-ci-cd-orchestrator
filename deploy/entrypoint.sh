@@ -31,7 +31,7 @@ if [ "$(id -u)" -eq 0 ]; then
   mkdir -p "$OUT"
   chown runner:runner "$OUT"
   chmod 0700 "$OUT"
-  echo '{"runner":"garcar-independent-ci","bootstrap":"volume_owned_by_runner","tests_as_root":false}' >&2
+  echo '{"runner":"garcar-independent-ci","bootstrap":"volume_owned_by_runner","tests_as_root":false}'
   exec gosu runner "$@"
 fi
 if [ ! -d "$OUT" ] || [ ! -w "$OUT" ]; then

@@ -122,6 +122,46 @@ class LaunchTests(unittest.TestCase):
         self.assertTrue(failed.exists())
         self.assertEqual(len(list(self.output.glob("*/report.json"))), 13)
 
+    def test_transient_clone_retries_with_clean_staging(self):
+        workspace = self.root / "work"
+        workspace.mkdir()
+        seen = []
+        def fetch(repo, staging):
+            target = staging / repo["directory"]
+            self.assertFalse(target.exists())
+            seen.append(staging)
+            if len(seen) == 1:
+                target.mkdir()
+                (target / "partial").write_text("incomplete")
+                raise launch.TransientFetchError("connection reset")
+            self.checkout_fixture(repo, staging)
+        with patch.object(launch, "_clone", side_effect=fetch), patch.object(launch.time, "sleep") as sleep:
+            launch._clone_with_retry({"directory": "fixture"}, workspace)
+        self.assertEqual(len(seen), 2)
+        self.assertNotEqual(seen[0], seen[1])
+        sleep.assert_called_once_with(1)
+        self.assertTrue((workspace / "fixture" / ".git").is_dir())
+        self.assertFalse((workspace / "fixture" / "partial").exists())
+
+    def test_permanent_clone_failure_does_not_retry(self):
+        workspace = self.root / "work"
+        workspace.mkdir()
+        with patch.object(launch, "_clone", side_effect=RuntimeError("denied")) as clone:
+            with self.assertRaisesRegex(RuntimeError, "denied"):
+                launch._clone_with_retry({"directory": "fixture"}, workspace)
+        clone.assert_called_once()
+        self.assertEqual(list(workspace.iterdir()), [])
+
+    def test_transient_clone_failure_is_bounded(self):
+        workspace = self.root / "work"
+        workspace.mkdir()
+        with patch.object(launch, "_clone", side_effect=launch.TransientFetchError("offline")) as clone, patch.object(launch.time, "sleep") as sleep:
+            with self.assertRaises(launch.TransientFetchError):
+                launch._clone_with_retry({"directory": "fixture"}, workspace)
+        self.assertEqual(clone.call_count, 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2])
+        self.assertEqual(list(workspace.iterdir()), [])
+
     def test_short_monitoring_interval_rejected(self):
         with self.assertRaises(SystemExit) as error:
             launch.main([

@@ -21,6 +21,10 @@ import time
 from cicd_orchestrator import load_manifest, run, verify
 
 
+class TransientFetchError(RuntimeError):
+    """Retryable transport failure; never includes raw credential-bearing stderr."""
+
+
 def _clone(repo: dict, workspace: Path, *, timeout: int = 120) -> None:
     owner_repo = repo["github_repository"]
     branch = repo["branch"]
@@ -69,9 +73,38 @@ def _clone(repo: dict, workspace: Path, *, timeout: int = 120) -> None:
             stderr=subprocess.PIPE, text=True, timeout=timeout, check=False,
         )
     if result.returncode:
-        raise RuntimeError(
+        message = (result.stderr or "").lower()
+        transient = (
+            "could not resolve host", "connection timed out", "connection reset",
+            "failed to connect", "early eof", "remote end hung up unexpectedly",
+            "returned error: 502", "returned error: 503", "returned error: 504",
+        )
+        error_type = TransientFetchError if any(x in message for x in transient) else RuntimeError
+        raise error_type(
             f"Git clone failed for {owner_repo}/{branch}: exit {result.returncode}"
         )
+
+
+def _clone_with_retry(repo: dict, workspace: Path) -> None:
+    """At most three attempts; failed partial clones never enter the test workspace."""
+    target = workspace / repo["directory"]
+    if target.exists() or target.is_symlink():
+        raise RuntimeError("Refusing to overwrite existing checkout")
+    for attempt in range(3):
+        try:
+            with tempfile.TemporaryDirectory(prefix="fetch-", dir=workspace) as scratch:
+                staging = Path(scratch)
+                _clone(repo, staging)
+                source = staging / repo["directory"]
+                if source.is_symlink() or not source.is_dir():
+                    raise RuntimeError("Clone did not produce a checkout directory")
+                source.rename(target)
+            return
+        except (TransientFetchError, subprocess.TimeoutExpired):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+
 
 
 
@@ -114,7 +147,7 @@ def launch_once(manifest: Path, output: Path, profile: str = "smoke") -> tuple[d
         clone_errors: dict[str, str] = {}
         for repo in repos:
             try:
-                _clone(repo, workspace)
+                _clone_with_retry(repo, workspace)
             except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
                 clone_errors[repo["directory"]] = f"{type(exc).__name__}: {exc}"
                 # The missing checkout will be BLOCKED by the core runner.
@@ -164,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
                 "report_directory": str(location),
                 "evidence_verified": True,
                 "deployment_performed": False,
+                "source_fetch_failures": {
+                    name: detail.split(":", 1)[0]
+                    for name, detail in report.get("source_fetch_errors", {}).items()
+                },
                 "repositories": [
                     {
                         "name": record["repository"],
