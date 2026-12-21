@@ -164,6 +164,10 @@ def main(argv: list[str] | None = None) -> int:
                 "report_directory": str(location),
                 "evidence_verified": True,
                 "deployment_performed": False,
+                "source_fetch_failures": {
+                    name: detail.split(":", 1)[0]
+                    for name, detail in report.get("source_fetch_errors", {}).items()
+                },
                 "repositories": [
                     {
                         "name": record["repository"],
